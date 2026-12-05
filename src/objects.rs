@@ -2,7 +2,6 @@ use na::Vector2;
 use raylib::core::color::Color;
 use rand::prelude::*;
 
-
 pub trait Collidable {
     fn update_position(&mut self, delta: f32);
     fn apply_force(&mut self, force: Vector2<f32>);
@@ -30,6 +29,10 @@ pub fn resolve_collision(a: &mut Object, b: &mut Object) {
                 object_b.set_position(old - collision_axis.normalize().scale(object_a.get_mass() / mass_total * delta));
             }
         },
+        (Object::RigidBody(object_a), Object::RigidBody(object_b)) => {
+
+        },
+        default => {},
     }
 }
 
@@ -39,12 +42,32 @@ pub fn is_colliding(a: & Object, b: &Object) -> bool {
             let collision_axis = object_a.get_position() - object_b.get_position();
             collision_axis.magnitude() < object_a.get_radius() + object_b.get_radius()
         },
+        (Object::RigidBody(object_a), Object::RigidBody(object_b)) => {
+            /* psuedo code
+            for every vertex in a
+                find the dot product btw it and every edge of b
+                if any are positive, move to the next vertex
+                else collision, return true
+             for every vertex in b
+                find the dot product btw it and every edge of a
+                if any are positive, move to the next vertex
+                else collision, return true
+            no collision, return false
+
+
+            */
+            for vertex in object_a.get_vertices() {
+                let 
+            }
+        },
+        default => {},
     }
 }
 
 #[derive(Debug)]
 pub enum Object {
     PointMass(PointMass),
+    RigidBody(RigidBody),
 }
 
 impl Collidable for Object {
@@ -199,8 +222,7 @@ pub struct RigidBody {
     previous: Vector2<f32>,     // Meters
     acceleration: Vector2<f32>, // Meters per Second squared
     
-    edges: usize,
-    midpoints: Vec<Vector2<f32>>,
+    vertices: Vec<Vector2<f32>>, 
     normals: Vec<Vector2<f32>>,
 
     mass: f32,                  // Kilograms
@@ -219,8 +241,8 @@ impl Collidable for RigidBody {
         self.position = self.position + velocity + self.acceleration.scale(delta * delta);
         self.acceleration = Vector2::<f32>::zeros();
         let delta = self.position - self.previous;
-        for midpoint in &mut self.midpoints {
-            *midpoint += delta;
+        for vertex in &mut self.vertices {
+            *vertex += delta;
         }
     }
     fn apply_force(&mut self, force: Vector2<f32>) {
@@ -235,5 +257,20 @@ impl Collidable for RigidBody {
     }
     fn set_position(&mut self, position: Vector2<f32>) {
         self.position = position;
+    }
+}
+
+impl RigidBody {
+    pub fn get_vertices<'a>(&'a self) -> &'a Vec<Vector2<f32>> {
+        &self.vertices
+    }
+    pub fn get_vertices_mut<'a>(&'a mut self) -> &'a mut Vec<Vector2<f32>> {
+        &mut self.vertices
+    }
+    pub fn get_normals<'a>(&'a self) -> &'a Vec<Vector2<f32>> {
+        &self.normals
+    }
+    pub fn get_normals_mut<'a>(&'a mut self) -> &'a mut Vec<Vector2<f32>> {
+        &mut self.normals
     }
 }
