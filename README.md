@@ -1,6 +1,6 @@
 # Yet_Another_Physics_Engine (YAP)
 
-A physics engine I made myself. Written in Rust.
+An impulse based physics engine I made myself. Written in Rust.
 for Terra week #5 & #6 & #7!
 
 [*!LATEST RELEASE!*](https://github.com/Alex-SJuice/Yet_Another_Physics_Engine/releases/tag/v0.1.0) 
