@@ -1,17 +1,20 @@
-use crate::objects::{PointMass, Collidable, Object, WorldBoundary};
+use crate::objects::{Circle, RigidConvexBody, Collidable, Object, WorldBoundary};
 use crate::simulation::Simulation;
 use raylib::prelude::*;
-use raylib::consts::MouseButton;
+use raylib::core::math::Vector2 as Vector2rl;
+use raylib::consts::{MouseButton, KeyboardKey};
 use na::Vector2;
 
+
 pub trait ObjectDraw {
-	fn draw_pointmass(&mut self, window: &Window, object: &PointMass);
+	fn draw_Circle(&mut self, window: &Window, object: &Circle);
+	fn draw_rigidconvexbody(&mut self, window: &Window, object: &RigidConvexBody);
 
 	fn draw_simulation(&mut self, simulation: &Simulation);
 }
 
 impl<T: RaylibDraw> ObjectDraw for T {
-	fn draw_pointmass(&mut self, window: &Window, object: &PointMass) {
+	fn draw_Circle(&mut self, window: &Window, object: &Circle) {
 		let position = window.simulation_to_screen(object.get_position());
 		let shape = window.scale().scale(object.get_radius());
 		self.draw_ellipse(
@@ -20,6 +23,13 @@ impl<T: RaylibDraw> ObjectDraw for T {
 			shape.x, 
 			shape.y, 
 			object.color);
+	}
+	fn draw_rigidconvexbody(&mut self, window: &Window, object: &RigidConvexBody) {
+		for i in 0..object.get_vertices().len() {
+			let v1 = window.simulation_to_screen(object.get_vertices()[i].clone() + object.get_position());
+			let v2 = window.simulation_to_screen(object.get_vertices().get(i + 1).unwrap_or(&object.get_vertices()[0]).clone() + object.get_position());
+			self.draw_triangle(na_to_rl(window.simulation_to_screen(object.get_position())), na_to_rl(v1), na_to_rl(v2), object.color);
+		}
 	}
 
 	fn draw_simulation(&mut self, simulation: &Simulation) {
@@ -35,8 +45,11 @@ impl<T: RaylibDraw> ObjectDraw for T {
 					Color::BLACK);
 				for object in simulation.get_objects() {
 					match object {
-						Object::PointMass(point_mass) => {
-							self.draw_pointmass(simulation.window(), &point_mass);
+						Object::Circle(point_mass) => {
+							self.draw_Circle(simulation.window(), &point_mass);
+						}, 
+						Object::RigidConvexBody(rigid_body) => {
+							self.draw_rigidconvexbody(simulation.window(), &rigid_body);
 						}, 
 					}
 				}
@@ -46,14 +59,17 @@ impl<T: RaylibDraw> ObjectDraw for T {
 				let dimensions = simulation.window().scale().component_mul(dimensions);
 				self.draw_rectangle(
 					position.x as i32,
-					(position.y + dimensions.y) as i32,
+					(position.y - dimensions.y) as i32,
 					dimensions.x as i32,
-					dimensions.y as i32,
+					dimensions.y as i32, 
 					Color::BLACK);
 				for object in simulation.get_objects() {
 					match object {
-						Object::PointMass(point_mass) => {
-							self.draw_pointmass(simulation.window(), &point_mass);
+						Object::Circle(point_mass) => {
+							self.draw_Circle(simulation.window(), &point_mass);
+						}, 
+						Object::RigidConvexBody(rigid_body) => {
+							self.draw_rigidconvexbody(simulation.window(), &rigid_body);
 						}, 
 					}
 				}
@@ -99,6 +115,10 @@ impl Handles {
 	pub fn is_mouse_down(&self, button: MouseButton) -> bool {
 		self.handle.is_mouse_button_down(button)
 	}
+
+	pub fn is_key_pressed(&self, key: KeyboardKey) -> bool {
+		self.handle.is_key_pressed(key)
+	}
 }
 
 pub struct Window {
@@ -142,4 +162,8 @@ impl Window {
 		pos.y += self.position.y;
 		pos
 	}
+}
+
+fn na_to_rl(vector: Vector2<f32>) -> Vector2rl {
+	Vector2rl::new(vector.x, vector.y)
 }
