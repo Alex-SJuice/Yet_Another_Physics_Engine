@@ -3,9 +3,9 @@
 A physics engine I made myself. Written in Rust.
 for Terra week #5 & #6 & #7!
 
-[*!LATEST RELEASE!*](https://github.com/Alex-SJuice/Yet_Another_Physics_Engine/releases/tag/v0.0.3) 
+[*!LATEST RELEASE!*](https://github.com/Alex-SJuice/Yet_Another_Physics_Engine/releases/tag/v0.1.0) 
 
-![preview](devlog_pics/2026-12-06_2.png)
+![preview](devlog_pics/2026-12-06_3.png)
 
 ## Motivation
 I love physics. I love simulations. But everytime I try to make my own physics simulation, it doesn't turn out very well. It's always some half-baked circle simulator that is barely stable.
@@ -27,7 +27,8 @@ ship #2
  - optimizations
 
 ship #3
- - Convex Polygons!
+ - Convex Polygons! (SAT collision detection and resolution)
+ - preperations for impulse solver (not implemented yet)
 
 ## How to Use
 ### Windows
