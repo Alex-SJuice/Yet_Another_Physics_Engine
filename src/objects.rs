@@ -1,344 +1,120 @@
-use na::Vector2;
+use na::{Rotation2, Vector2};
 use raylib::core::color::Color;
 use std::f32::consts::PI;
 use rand::prelude::*;
-
-pub trait Collidable {
-    fn update_position(&mut self, delta: f32);
-    fn apply_force(&mut self, force: Vector2<f32>);
-
-    fn update_angle(&mut self, delta: f32);
-    fn apply_torque(&mut self, torque: f32);
-
-    fn get_position(&self) -> Vector2<f32>;
-    fn set_position(&mut self, position: Vector2<f32>);
-    fn get_mass(&self) -> f32;
-    fn get_moment_of_inertia(&self) -> f32;
-}
-
-pub fn resolve_collision(a: &mut Object, b: &mut Object) {
-    match (a, b) {
-        (Object::Circle(object_a), Object::Circle(object_b)) => {
-            let collision_axis = object_a.get_position() - object_b.get_position();
-            let delta = object_a.get_radius() + object_b.get_radius() - collision_axis.magnitude();
-            let mass_total = object_a.get_mass() + object_b.get_mass();
-            if collision_axis.magnitude() == 0.0 {
-                let old = object_a.get_position();
-                object_a.set_position(old + Vector2::new(1.0, 0.0).scale(object_b.get_mass() / mass_total * delta));
-                let old = object_b.get_position();
-                object_b.set_position(old - Vector2::new(1.0, 0.0).scale(object_a.get_mass() / mass_total * delta));
-            } else {
-                let old = object_a.get_position();
-                object_a.set_position(old + collision_axis.normalize().scale(object_b.get_mass() / mass_total * delta));
-                let old = object_b.get_position();
-                object_b.set_position(old - collision_axis.normalize().scale(object_a.get_mass() / mass_total * delta));
-            }
-        },
-        (Object::RigidConvexBody(object_a), Object::RigidConvexBody(object_b)) => {
-            let mut delta = f32::MAX;
-            let mut collision_axis = Vector2::<f32>::zeros();
-            let mut from_a = false;
-
-            for i in 0..object_b.get_normals().len() {
-                let normal = object_b.get_normals()[i];
-                let mut b_min = f32::MAX;
-                let mut b_max = f32::MIN;
-                for j in 0..object_b.get_vertices().len() {
-                    let dot = normal.dot(&(object_b.get_vertices()[j] + object_b.get_position()));
-                    if dot < b_min { b_min = dot; }
-                    if dot > b_max { b_max = dot; }
-                }
-                let mut a_min = f32::MAX;
-                let mut a_max = f32::MIN;
-                for j in 0..object_a.get_vertices().len() {
-                    let dot = normal.dot(&(object_a.get_vertices()[j] + object_a.get_position()));
-                    if dot < a_min { a_min = dot; }
-                    if dot > a_max { a_max = dot; }
-                }
-
-                let d1 = b_max - a_min;
-                let d2 = a_max - b_min;
-                if d1 < 0.0 {
-                    continue;
-                } 
-                if d2 < 0.0 {
-                    continue;
-                }
-                if d1 < d2 {
-                    if d1 < delta {
-                        delta = d1;
-                        collision_axis = normal;
-                        from_a = true;
-                    }
-                } else {
-                    if d2 < delta {
-                        delta = d2;
-                        collision_axis = normal;
-                        from_a = false;
-                    }
-                }
-            }
-            for i in 0..object_a.get_normals().len() {
-                let normal = object_a.get_normals()[i];
-                let mut b_min = f32::MAX;
-                let mut b_max = f32::MIN;
-                for j in 0..object_b.get_vertices().len() {
-                    let dot = normal.dot(&(object_b.get_vertices()[j] + object_b.get_position()));
-                    if dot < b_min { b_min = dot; }
-                    if dot > b_max { b_max = dot; }
-                }
-                let mut a_min = f32::MAX;
-                let mut a_max = f32::MIN;
-                for j in 0..object_a.get_vertices().len() {
-                    let dot = normal.dot(&(object_a.get_vertices()[j] + object_a.get_position()));
-                    if dot < a_min { a_min = dot; }
-                    if dot > a_max { a_max = dot; }
-                }
-                let d1 = b_max - a_min;
-                let d2 = a_max - b_min;
-                if d1 <= 0.0 {
-                    continue;
-                } 
-                if d2 <= 0.0 {
-                    continue;
-                }
-                if d1 < d2 {
-                    if d1 < delta {
-                        delta = d1;
-                        collision_axis = normal;
-                        from_a = true;
-                    }
-                } else {
-                    if d2 < delta {
-                        delta = d2;
-                        collision_axis = normal;
-                        from_a = false;
-                    }
-                }
-            }
-
-            if delta == f32::MAX { println!("{delta}"); return;}
-            let mass_total = object_a.get_mass() + object_b.get_mass();
-            let old = object_a.get_position();
-            if !from_a {
-                object_a.set_position(old - collision_axis.normalize().scale(object_b.get_mass() / mass_total * delta));
-            } else {
-                object_a.set_position(old + collision_axis.normalize().scale(object_b.get_mass() / mass_total * delta));
-            }
-            let old = object_b.get_position();
-            if !from_a {
-                object_b.set_position(old + collision_axis.normalize().scale(object_a.get_mass() / mass_total * delta));
-            } else {
-                object_b.set_position(old - collision_axis.normalize().scale(object_a.get_mass() / mass_total * delta));
-            }
-        },
-        (Object::RigidConvexBody(object_b), Object::Circle(object_a)) |
-        (Object::Circle(object_a), Object::RigidConvexBody(object_b)) => {
-            let mut delta = f32::MIN;
-            let mut collision_axis = Vector2::<f32>::zeros();
-            for i in 0..object_b.get_vertices().len() {
-                let b_to_a = object_a.get_position() - object_b.get_normals()[i].scale(object_a.get_radius()) - object_b.get_vertices()[i] - object_b.get_position();
-                let dot = b_to_a.dot(&object_b.get_normals()[i]);
-                if dot > delta {
-                    delta = dot;
-                    collision_axis = object_b.get_normals()[i];
-                }
-                
-            }
-            let mass_total = object_a.get_mass() + object_b.get_mass();
-            let old = object_a.get_position();
-            object_a.set_position(old - collision_axis.normalize().scale(object_b.get_mass() / mass_total * delta));
-            let old = object_b.get_position();
-            object_b.set_position(old + collision_axis.normalize().scale(object_a.get_mass() / mass_total * delta));
-        }
-    }
-}
-
-// Not Used
-pub fn is_colliding(a: &Object, b: &Object) -> bool {
-    match (a, b) {
-        (Object::Circle(object_a), Object::Circle(object_b)) => {
-            let collision_axis = object_a.get_position() - object_b.get_position();
-            collision_axis.magnitude() < object_a.get_radius() + object_b.get_radius()
-        },
-        (Object::RigidConvexBody(object_a), Object::RigidConvexBody(object_b)) => {
-            for i in 0..object_b.get_normals().len() {
-                let normal = object_b.get_normals()[i];
-                let mut b_min = f32::MAX;
-                let mut b_max = f32::MIN;
-                for j in 0..object_b.get_vertices().len() {
-                    let dot = normal.dot(&(object_b.get_vertices()[j] + object_b.get_position()));
-                    if dot < b_min { b_min = dot; }
-                    if dot > b_max { b_max = dot; }
-                }
-                let mut a_min = f32::MAX;
-                let mut a_max = f32::MIN;
-                for j in 0..object_a.get_vertices().len() {
-                    let dot = normal.dot(&(object_a.get_vertices()[j] + object_a.get_position()));
-                    if dot < a_min { a_min = dot; }
-                    if dot > a_max { a_max = dot; }
-                }
-                if a_max < b_min || b_max < a_min { return false; }
-            }
-
-            for i in 0..object_a.get_normals().len() {
-                let normal = object_a.get_normals()[i];
-                let mut b_min = f32::MAX;
-                let mut b_max = f32::MIN;
-                for j in 0..object_b.get_vertices().len() {
-                    let dot = normal.dot(&(object_b.get_vertices()[j] + object_b.get_position()));
-                    if dot < b_min { b_min = dot; }
-                    if dot > b_max { b_max = dot; }
-                }
-                let mut a_min = f32::MAX;
-                let mut a_max = f32::MIN;
-                for j in 0..object_a.get_vertices().len() {
-                    let dot = normal.dot(&(object_a.get_vertices()[j] + object_a.get_position()));
-                    if dot < a_min { a_min = dot; }
-                    if dot > a_max { a_max = dot; }
-                }
-                if a_max < b_min || b_max < a_min { return false; }
-            }
-            return true;
-        },
-        
-        (Object::RigidConvexBody(object_b), Object::Circle(object_a)) |
-        (Object::Circle(object_a), Object::RigidConvexBody(object_b)) => {
-                for i in 0..object_b.get_normals().len() {
-                    let b_to_a = object_a.get_position() - object_b.get_normals()[i].scale(object_a.get_radius()) - object_b.get_vertices()[i] - object_b.get_position();
-                    if b_to_a.dot(&object_b.get_normals()[i]) > 0.0 {
-                        return false;
-                    }
-                }
-                return true;
-        }
-    }
-}
-
-#[derive(Debug)]
-pub enum Object {
-    Circle(Circle),
-    RigidConvexBody(RigidConvexBody),
-}
-
-impl Collidable for Object {
-    fn update_position(&mut self, delta: f32) { 
-        match self { 
-           Object::Circle(object) => object.update_position(delta), 
-           Object::RigidConvexBody(object) => object.update_position(delta),
-        }
-    }
-    fn apply_force(&mut self, force: Vector2<f32>) { 
-        match self { 
-           Object::Circle(object) => object.apply_force(force), 
-           Object::RigidConvexBody(object) => object.apply_force(force), 
-        }
-    }
-    fn update_angle(&mut self, delta: f32) { 
-        match self { 
-           Object::Circle(object) => {}, 
-           Object::RigidConvexBody(object) => object.update_angle(delta),
-        }
-    }
-    fn apply_torque(&mut self, torque: f32) { 
-        match self { 
-           Object::Circle(object) => {}, 
-           Object::RigidConvexBody(object) => object.apply_torque(torque), 
-        }
-    }
-
-
-    fn get_position(&self) -> Vector2<f32> { 
-        match self { 
-           Object::Circle(object) => object.get_position(), 
-           Object::RigidConvexBody(object) => object.get_position(),
-        }
-    }
-    fn set_position(&mut self, position: Vector2<f32>) { 
-        match self { 
-           Object::Circle(object) => object.set_position(position), 
-           Object::RigidConvexBody(object) => object.set_position(position),
-        }
-    }
-    fn get_mass(&self) -> f32 {
-        match self { 
-            Object::Circle(object) => object.get_mass(), 
-            Object::RigidConvexBody(object) => object.get_mass(),
-        }
-    }
-    fn get_moment_of_inertia(&self) -> f32 {
-        match self { 
-            Object::Circle(object) => { 0.0 }, 
-            Object::RigidConvexBody(object) => object.get_moment_of_inertia(),
-        }
-    }
-}
-
+use crate::maths::Pose;
+use crate::maths;
 
 #[derive(Debug)]
 pub enum WorldBoundary {
     Circle { center: Vector2<f32>, radius: f32 },
     Box { bottom_left: Vector2<f32>, dimensions: Vector2<f32> },
+    None,
 }
 
 impl WorldBoundary {
     pub fn apply_boundary(&self, object: &mut Object) {
         match self {
-            WorldBoundary::Circle { center, radius } => {
-                match object {
-                    Object::Circle(point_mass) => {
-                        let diff = point_mass.get_position() - center;
-                        if diff.magnitude() > radius - point_mass.get_radius() {
-                            point_mass.set_position(diff.normalize().scale(radius - point_mass.get_radius()) + center);
+            WorldBoundary::None => {},
+            WorldBoundary::Circle { center, radius: world_radius } => {
+                match object.shape() {
+                    Shape::Circle{ radius: object_radius } => {
+                        let axis = object.position().linear - center;
+                        if axis.magnitude() + object_radius > *world_radius {
+                            object.set_position(axis.normalize().scale(*world_radius - object_radius) + center);
+                            let mut velocity = object.velocity();
+                            velocity.linear -= axis.normalize().scale(velocity.linear.magnitude() * (object.restitution()));
+                            object.set_velocity(velocity);
                         }
                     },
-                    Object::RigidConvexBody(rigid_body) => {
-                        let mut position = rigid_body.get_position();
-                        for vertex in rigid_body.get_vertices() {
-                            let diff = vertex + position - center;
-                            if diff.magnitude() > *radius {
-                                let delta = diff.normalize().scale(*radius) + center - vertex - position;
-                                position += delta;
-                            }
+                    Shape::ConvexPolygon{ vertices } => {
+                        let mut position = object.position().linear;
+                        let mut velocity = object.velocity(); 
+                        for vertex in vertices {
+                           let axis = vertex + object.position().linear - center;
+                            if axis.magnitude() > *world_radius {
+                                position -= vertex + object.position().linear - axis.normalize().scale(*world_radius) - center;
+                                velocity.linear -= axis.normalize().scale(velocity.linear.magnitude() * (object.restitution()));
+                            } 
                         }
-                        rigid_body.set_position(position);
+                        object.set_position(position);
+                        object.set_velocity(velocity);
                     },
                 }
             },
             WorldBoundary::Box { bottom_left, dimensions } => {
-                match object {
-                    Object::Circle(point_mass) => {
-                        if point_mass.get_position().x - point_mass.get_radius() < bottom_left.x {
-                            point_mass.set_position(Vector2::<f32>::new(bottom_left.x + point_mass.get_radius(), point_mass.get_position().y));
-                        } else if point_mass.get_position().x + point_mass.get_radius() > bottom_left.x + dimensions.x {
-                            point_mass.set_position(Vector2::<f32>::new(bottom_left.x + dimensions.x - point_mass.get_radius(), point_mass.get_position().y));
+                match object.shape() {
+                    Shape::Circle{ radius } => {
+                        let mut position = object.position().linear;
+                        let mut reflect = 0;
+                        if position.x - radius < bottom_left.x { 
+                            position.x = bottom_left.x + radius; 
+                            reflect = 1;
                         }
-                        if point_mass.get_position().y - point_mass.get_radius() < bottom_left.y {
-                            point_mass.set_position(Vector2::<f32>::new(point_mass.get_position().x, bottom_left.y + point_mass.get_radius()));
-                        } else if point_mass.get_position().y + point_mass.get_radius() > bottom_left.y + dimensions.y {
-                            point_mass.set_position(Vector2::<f32>::new(point_mass.get_position().x, bottom_left.y + dimensions.y - point_mass.get_radius()));
+                        if position.x + radius > bottom_left.x + dimensions.x { 
+                            position.x = bottom_left.x + dimensions.x - radius; 
+                            reflect = 1;
+                        }
+                        if position.y - radius < bottom_left.y { 
+                            position.y = bottom_left.y + radius; 
+                            reflect = 2;
+                        }
+                        if position.y + radius > bottom_left.y + dimensions.y { 
+                            position.y = bottom_left.y + dimensions.y - radius; 
+                            reflect = 2;
+                        }
+                        object.set_position(position);
+
+                        let mut velocity = object.velocity();
+                        match reflect {
+                            1 => {
+                                velocity.linear.x *= -object.restitution();
+                                object.set_velocity(velocity);
+                            },
+                            2 => {
+                                velocity.linear.y *= - object.restitution();
+                                object.set_velocity(velocity);
+                            }
+                            other => {},
                         }
                     },
-                    Object::RigidConvexBody(rigid_body) => {
-                        let mut position = rigid_body.get_position();
-                        for v in rigid_body.get_vertices() {
-                            let vertex = v + rigid_body.get_position();
-                            if vertex.x < bottom_left.x {
-                                let delta = Vector2::<f32>::new(bottom_left.x, vertex.y) - vertex;
-                                position += delta;
-                            } else if vertex.x > bottom_left.x + dimensions.x {
-                                let delta = Vector2::<f32>::new(bottom_left.x + dimensions.x, vertex.y) - vertex;
-                                position += delta;
+                    Shape::ConvexPolygon{ vertices } => {
+                        let mut position = object.position().linear;
+                        let mut reflect = 0;
+                        for vertex in vertices {
+                            if vertex.x + position.x < bottom_left.x { 
+                                position.x -= vertex.x + position.x - bottom_left.x;
+                                reflect = 1;
                             }
-                            if vertex.y < bottom_left.y {
-                                let delta = Vector2::<f32>::new(vertex.x, bottom_left.y) - vertex;
-                                position += delta;
-                            } else if vertex.y > bottom_left.y + dimensions.y {
-                                let delta = Vector2::<f32>::new(vertex.x, bottom_left.y + dimensions.y) - vertex;
-                                position += delta;
+                            if vertex.x + position.x > bottom_left.x + dimensions.x { 
+                                position.x -= vertex.x + position.x - bottom_left.x - dimensions.x; 
+                                reflect = 1;
                             }
+                            if vertex.y + position.y < bottom_left.y { 
+                                position.y -= vertex.y + position.y - bottom_left.y;
+                                reflect = 2;
+                            }
+                            if vertex.y + position.y > bottom_left.y + dimensions.y {
+                                position.y -= vertex.y + position.y - bottom_left.y - dimensions.y; 
+                                reflect = 2;
+                            }
+
+                            
                         }
-                        rigid_body.set_position(position);
+                        object.set_position(position);
+
+                        let mut velocity = object.velocity();
+                        match reflect {
+                            1 => {
+                                velocity.linear.x *= -object.restitution();
+                                object.set_velocity(velocity);
+                            },
+                            2 => {
+                                velocity.linear.y *= -object.restitution();
+                                object.set_velocity(velocity);
+                            }
+                            other => {},
+                        }
                     },
                 }
             },
@@ -348,196 +124,308 @@ impl WorldBoundary {
 
 
 #[derive(Debug)]
-pub struct Circle {
-    position: Vector2<f32>,     // Meters
-    previous: Vector2<f32>,     // Meters
-    acceleration: Vector2<f32>, // Meters per Second squared
-    radius: f32,                // Meters
-    mass: f32,                  // Kilograms
-    pub color: Color,
+pub struct Object {
+    position: Pose,         // m, rad
+    velocity: Pose,         // m/s, rad/s
+
+    mass: f32,              // kg
+    moment_of_inertia: f32, // kg m^2
+    restitution: f32,
     is_static: bool,
-}
-
-impl Collidable for Circle {
-    fn update_position(&mut self, delta: f32) {
-        if self.is_static { 
-            self.position = self.previous;
-            return; 
-        }
-        let velocity = self.position - self.previous;
-        self.previous = self.position;
-        self.position = self.position + velocity + self.acceleration.scale(delta * delta);
-        self.acceleration = Vector2::<f32>::zeros();
-    }
-    fn apply_force(&mut self, force: Vector2<f32>) {
-        self.acceleration += force.unscale(self.mass);
-    }
-
-    fn update_angle(&mut self, delta: f32) {}
-    fn apply_torque(&mut self, torque: f32) {}
-
-    fn get_position(&self) -> Vector2<f32> {
-        self.position
-    }
-    fn set_position(&mut self, position: Vector2<f32>) {
-        self.position = position;
-    }
-    fn get_mass(&self) -> f32 {
-        self.mass
-    }
-    fn get_moment_of_inertia(&self) -> f32 { 0.0 }
-}
-
-impl Circle {
-    pub fn new(position: Vector2<f32>, radius: f32, mass: f32, is_static: bool) -> Circle {
-        Circle {
-            position,
-            previous: position,
-            acceleration: Vector2::zeros(),
-            radius,
-            mass,
-            color: Color::BLUE.lerp(Color::RED, (mass - 1.0) / 9.0),
-            is_static,
-        }
-    }
-    pub fn with(
-        position: Vector2<f32>,
-        velocity: Vector2<f32>,
-        radius: f32,
-        mass: f32,
-        color: Color,
-        is_static: bool) -> Circle {
-        Circle {
-            position,
-            previous: position - velocity,
-            acceleration: Vector2::zeros(),
-            radius,
-            mass,
-            color,
-            is_static,
-        }
-    }
-
-    pub fn get_radius(&self) -> f32 {
-        self.radius
-    }
+    shape: Shape,
+    color: Color,
 }
 
 #[derive(Debug)]
-pub struct RigidConvexBody {
-    position: Vector2<f32>,     // A.K.A Center of Mass MAKE SURE THIS STAYS INSIDE THE OBJECT
-    previous: Vector2<f32>,     // Meters
-    acceleration: Vector2<f32>, // Meters / Second ^ 2
-
-    angle: f32,                 // Radians
-    previous_angle: f32,        // Radians
-    angular_acceleration: f32,  // Radians / Second ^ 2
-    
-    vertices: Vec<Vector2<f32>>, // CCW wrapping
-    normals: Vec<Vector2<f32>>,
-
-    mass: f32,                  // Kilograms
-    moment_of_inertia: f32,     // Kilogram * Meters ^ 2
-    pub color: Color,
-    is_static: bool,
+pub enum Shape {
+    Circle {
+        radius: f32,
+    },
+    ConvexPolygon {
+        vertices: Vec<Vector2<f32>>,
+    },
 }
 
-impl Collidable for RigidConvexBody {
-    fn update_position(&mut self, delta: f32) {
-        if self.is_static { 
-            self.position = self.previous;
-            self.angle = self.previous_angle;
-            return; 
-        }
+impl Object {
+    pub fn update_dynamics(&mut self, delta: f32) {
+        self.position.linear += self.velocity.linear.scale(delta);
+        self.position.angular += self.velocity.angular * delta;
 
-        let velocity = self.position - self.previous;
-        self.previous = self.position;
-        self.position = self.position + velocity + self.acceleration.scale(delta * delta);
-        self.acceleration = Vector2::<f32>::zeros();
-    }
-    fn apply_force(&mut self, force: Vector2<f32>) {
-        self.acceleration += force.unscale(self.mass);
-    }
-    fn update_angle(&mut self, delta: f32) { 
-        let angular_velocity = self.angle - self.previous_angle;
-        self.previous_angle = self.angle;
-        self.angle = self.angle + angular_velocity + self.angular_acceleration * delta * delta;
-        self.angular_acceleration = 0.0;
-
-        let mut change = self.angle - self.previous_angle;
-        while change > 2.0 * PI {
-            change -= 2.0 * PI;
-        }
-        while change < 0.0 {
-            change += 2.0 * PI;
-        }
-        for vertex in &mut self.vertices {
-            vertex.x = vertex.x * change.cos() - vertex.y * change.sin();
-            vertex.y = vertex.x * change.sin() + vertex.y * change.cos();
-        }
-
-        self.normals = Vec::new();
-        for i in 0..self.vertices.len() {
-            let edge = self.vertices[i] - self.vertices.get(i + 1).unwrap_or(&self.vertices[0]);
-            let normal = Vector2::<f32>::new(-edge.y, edge.x).normalize();
-            self.normals.push(normal);
+        if let Shape::ConvexPolygon{ ref mut vertices } = self.shape {
+            for vertex in vertices {
+                *vertex = Rotation2::new(self.velocity.angular * delta) * *vertex;
+            }
         }
     }
-    fn apply_torque(&mut self, torque: f32) {
-        self.angular_acceleration += torque / self.moment_of_inertia;
+
+    pub fn apply_force(&mut self, force: Pose, delta: f32) {
+        self.velocity.linear += force.linear.unscale(self.mass / delta);
+        self.velocity.angular += force.angular / self.moment_of_inertia * delta;
     }
 
-    fn get_position(&self) -> Vector2<f32> {
-        self.position
-    }
-    fn set_position(&mut self, position: Vector2<f32>) {
-        self.position = position;
-    }
-    fn get_mass(&self) -> f32 {
-        self.mass
-    }
-    fn get_moment_of_inertia(&self) -> f32 {
-        self.moment_of_inertia
-    }
-}
+    pub fn is_colliding(a: &Object, b: &Object) -> bool {
+        match (a.shape(), b.shape()) {
+            (Shape::ConvexPolygon{ vertices: a_vertices }, Shape::ConvexPolygon{ vertices: b_vertices }) => {
+                for i in 0..b_vertices.len() {
+                    let normal = maths::normal(b_vertices[i], *b_vertices.get(i + 1).unwrap_or(&b_vertices[0]));
+                    let mut b_min = f32::MAX;
+                    let mut b_max = f32::MIN;
+                    for j in 0..b_vertices.len() {
+                        let dot = normal.dot(&(b_vertices[j] + b.position().linear));
+                        if dot < b_min { b_min = dot; }
+                        if dot > b_max { b_max = dot; }
+                    }
+                    let mut a_min = f32::MAX;
+                    let mut a_max = f32::MIN;
+                    for j in 0..a_vertices.len() {
+                        let dot = normal.dot(&(a_vertices[j] + a.position().linear));
+                        if dot < a_min { a_min = dot; }
+                        if dot > a_max { a_max = dot; }
+                    }
+                    if a_max < b_min || b_max < a_min { return false; }
+                }
+                for i in 0..a_vertices.len() {
+                    let normal = maths::normal(a_vertices[i], *a_vertices.get(i + 1).unwrap_or(&a_vertices[0]));
+                    let mut b_min = f32::MAX;
+                    let mut b_max = f32::MIN;
+                    for j in 0..b_vertices.len() {
+                        let dot = normal.dot(&(b_vertices[j] + b.position().linear));
+                        if dot < b_min { b_min = dot; }
+                        if dot > b_max { b_max = dot; }
+                    }
+                    let mut a_min = f32::MAX;
+                    let mut a_max = f32::MIN;
+                    for j in 0..a_vertices.len() {
+                        let dot = normal.dot(&(a_vertices[j] + a.position().linear));
+                        if dot < a_min { a_min = dot; }
+                        if dot > a_max { a_max = dot; }
+                    }
+                    if a_max < b_min || b_max < a_min { return false; }
+                }
+                return true;
+            },
+            (Shape::Circle{ radius: a_radius }, Shape::Circle{ radius: b_radius }) => {
+                let collision_axis = a.position().linear - b.position().linear;
+                collision_axis.magnitude() < a_radius + b_radius
+            },
+            (Shape::ConvexPolygon{ vertices }, Shape::Circle{ radius }) |
+            (Shape::Circle{ radius }, Shape::ConvexPolygon{ vertices }) => {
+                for i in 0..vertices.len() {
+                    let normal = maths::normal(vertices[i], *vertices.get(i + 1).unwrap_or(&vertices[0]));
+                    let mut p_min = f32::MAX;
+                    let mut p_max = f32::MIN;
+                    for j in 0..vertices.len() {
+                        let dot = normal.dot(&(vertices[j] + 
+                            match b.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < p_min { p_min = dot; }
+                        if dot > p_max { p_max = dot; }
+                    } 
+                    let mut c_min = f32::MAX;
+                    let mut c_max = f32::MIN;
+                    let dot = normal.dot(&(normal.scale(*radius) + 
+                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < c_min { c_min = dot; }
+                        if dot > c_max { c_max = dot; }
+                    let dot = normal.dot(&(-normal.scale(*radius) + 
+                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < c_min { c_min = dot; }
+                        if dot > c_max { c_max = dot; }
 
-impl RigidConvexBody {
-    pub fn new(position: Vector2<f32>, vertices: Vec<Vector2<f32>>, mass: f32, color: Color, is_static: bool) -> RigidConvexBody {
-        let mut normals = Vec::new();
-        for i in 0..vertices.len() {
-            let edge = vertices[i] - vertices.get(i + 1).unwrap_or(&vertices[0]);
-            let normal = Vector2::<f32>::new(edge.y, -edge.x).normalize();
-            normals.push(normal);
+                    if c_max < p_min || p_max < c_min { return false; }
+                }
+                return true;
+            },
         }
+    }
 
-        let angle = rand::rng().random_range(0.0..2.0 * PI);
+    pub fn resolve_collision(a: &mut Object, b: &mut Object) {
+        let (depth, collision_axis) = match (a.shape(), b.shape()) {
+            (Shape::ConvexPolygon{ vertices: a_vertices }, Shape::ConvexPolygon{ vertices: b_vertices }) => {
+                // Find collision depth and normal
+                let mut depth = f32::MAX;
+                let mut collision_axis = Vector2::<f32>::zeros();
+                for i in 0..b_vertices.len() {
+                    let normal = maths::normal(b_vertices[i], *b_vertices.get(i + 1).unwrap_or(&b_vertices[0]));
+                    let mut b_min = f32::MAX;
+                    let mut b_max = f32::MIN;
+                    for j in 0..b_vertices.len() {
+                        let dot = normal.dot(&(b_vertices[j] + b.position().linear));
+                        if dot < b_min { b_min = dot; }
+                        if dot > b_max { b_max = dot; }
+                    }
+                    let mut a_min = f32::MAX;
+                    let mut a_max = f32::MIN;
+                    for j in 0..a_vertices.len() {
+                        let dot = normal.dot(&(a_vertices[j] + a.position().linear));
+                        if dot < a_min { a_min = dot; }
+                        if dot > a_max { a_max = dot; }
+                    }
 
-        RigidConvexBody {
+                    if a_max < b_min || b_max < a_min { continue; }
+                    let d1 = a_max - b_min;
+                    let d2 = b_max - a_min;
+                    if d1 < d2 {
+                        if d1 < depth {
+                            depth = d1;
+                            collision_axis = normal.scale(-1.0);
+                        }
+                    } else {
+                        if d2 < depth {
+                            depth = d2;
+                            collision_axis = normal;
+                        }
+                    }
+                }
+                for i in 0..a_vertices.len() {
+                    let normal = maths::normal(a_vertices[i], *a_vertices.get(i + 1).unwrap_or(&a_vertices[0]));
+                    let mut b_min = f32::MAX;
+                    let mut b_max = f32::MIN;
+                    for j in 0..b_vertices.len() {
+                        let dot = normal.dot(&(b_vertices[j] + b.position().linear));
+                        if dot < b_min { b_min = dot; }
+                        if dot > b_max { b_max = dot; }
+                    }
+                    let mut a_min = f32::MAX;
+                    let mut a_max = f32::MIN;
+                    for j in 0..a_vertices.len() {
+                        let dot = normal.dot(&(a_vertices[j] + a.position().linear));
+                        if dot < a_min { a_min = dot; }
+                        if dot > a_max { a_max = dot; }
+                    }
+
+                    if a_max < b_min || b_max < a_min { continue; }
+                    let d1 = a_max - b_min;
+                    let d2 = b_max - a_min;
+                    if d1 < d2 {
+                        if d1 < depth {
+                            depth = d1;
+                            collision_axis = normal.scale(-1.0);
+                        }
+                    } else {
+                        if d2 < depth {
+                            depth = d2;
+                            collision_axis = normal;
+                        }
+                    }
+                }
+                (depth, collision_axis)
+            },
+            (Shape::Circle{ radius: a_radius }, Shape::Circle{ radius: b_radius }) => {
+                let collision_axis = a.position().linear - b.position().linear;
+                let depth = a_radius + b_radius - collision_axis.magnitude();
+                (depth, collision_axis)
+            },
+            (Shape::ConvexPolygon{ vertices }, Shape::Circle{ radius }) |
+            (Shape::Circle{ radius }, Shape::ConvexPolygon{ vertices }) => {
+                // Find collision depth and normal
+                let mut depth = f32::MAX;
+                let mut collision_axis = Vector2::<f32>::zeros();
+                for i in 0..vertices.len() {
+                    let normal = maths::normal(vertices[i], *vertices.get(i + 1).unwrap_or(&vertices[0]));
+                    let mut p_min = f32::MAX;
+                    let mut p_max = f32::MIN;
+                    for j in 0..vertices.len() {
+                        let dot = normal.dot(&(vertices[j] + 
+                            match b.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < p_min { p_min = dot; }
+                        if dot > p_max { p_max = dot; }
+                    } 
+                    let mut c_min = f32::MAX;
+                    let mut c_max = f32::MIN;
+                    let dot = normal.dot(&(normal.scale(*radius) + 
+                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < c_min { c_min = dot; }
+                        if dot > c_max { c_max = dot; }
+                    let dot = normal.dot(&(-normal.scale(*radius) + 
+                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                        if dot < c_min { c_min = dot; }
+                        if dot > c_max { c_max = dot; }
+
+                    if c_max < p_min || p_max < c_min { continue; }
+                    let d1 = c_max - p_min;
+                    let d2 = p_max - c_min;
+                    if d1 < d2 {
+                        if d1 < depth {
+                            depth = d1;
+                            collision_axis = normal;
+                            if let Shape::Circle{..} = a.shape() {
+                                collision_axis = normal.scale(-1.0);
+                            }
+                        }
+                    } else {
+                        if d2 < depth {
+                            depth = d2;
+                            collision_axis = normal;
+                            if let Shape::Circle{..} = b.shape() {
+                                collision_axis = normal.scale(-1.0);
+                            }
+
+                        }
+                    }
+                }
+                (depth, collision_axis)
+            },
+        };
+
+        // resolve collision
+        let mass_total = a.mass() + b.mass();
+        let old = a.position().linear;
+        a.set_position(old + 
+            if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { collision_axis.normalize() }
+            .scale(b.mass() / mass_total * depth));
+        let old = b.position().linear;
+        b.set_position(old - 
+            if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { collision_axis.normalize() }
+            .scale(a.mass() / mass_total * depth));
+        // find contact points
+        
+        // apply impulses
+
+    }
+
+    pub fn new(position: Pose,  velocity: Pose, mass: f32, moment_of_inertia: f32, restitution: f32, is_static: bool, shape: Shape, color: Color) -> Object {
+        Object {
+            position,         // m, rad
+            velocity,         // m/s, rad/s
+
+            mass,              // kg
+            moment_of_inertia, // kg m^2
+            restitution,
+            is_static,
+            shape,
+            color,
+        }
+    }
+    pub fn basic(position: Pose, mass: f32, is_static: bool, shape: Shape) -> Object {
+        Object {
             position,
-            previous: position,
-            acceleration: Vector2::<f32>::zeros(),
-
-            angle,                 
-            previous_angle: angle,        
-            angular_acceleration: 0.0,
-
-            vertices,
-            normals,
+            velocity: Pose::zeros(),
 
             mass,
             moment_of_inertia: mass,
-            color,
+            restitution: 0.0,
             is_static,
+            shape,
+            color: Color::color_from_hsv(rand::rng().random_range(0.0..360.0), 1.0, 1.0),
         }
     }
 
-    pub fn get_vertices<'a>(&'a self) -> &'a Vec<Vector2<f32>> {
-        &self.vertices
+    pub fn set_position(&mut self, position: Vector2<f32>) {
+        self.position.linear = position;
     }
-    pub fn get_vertices_mut<'a>(&'a mut self) -> &'a mut Vec<Vector2<f32>> {
-        &mut self.vertices
+    pub fn set_angle(&mut self, angle: f32) {
+        self.position.angular = angle;
     }
-    pub fn get_normals<'a>(&'a self) -> &'a Vec<Vector2<f32>> {
-        &self.normals
+
+    pub fn set_velocity(&mut self, velocity: Pose) {
+        self.velocity = velocity;
     }
+
+    pub fn position(&self) -> Pose { self.position }
+    pub fn velocity(&self) -> Pose { self.velocity }
+    pub fn mass(&self) -> f32 { self.mass } 
+    pub fn moment_of_inertia(&self) -> f32 { self.moment_of_inertia }
+    pub fn restitution(&self) -> f32 { self.restitution }
+    pub fn shape<'a>(&'a self) -> &'a Shape { &self.shape } 
+    pub fn color(&self) -> Color { self.color }
 }
