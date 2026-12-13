@@ -47,7 +47,7 @@ impl Simulation {
 		for _ in 0..substeps {
 			//self.apply_gravity(Vector2::<f32>::new(0.0, -9.8), delta);
 			self.apply_move(handle);
-			self.solve_collisions();
+			self.solve_collisions(delta);
 			self.apply_constraint();
 			self.update_dynamics(delta);
 		}
@@ -81,13 +81,13 @@ impl Simulation {
 		
 	}
 
-	pub fn solve_collisions(&mut self) {
+	pub fn solve_collisions(&mut self, delta: f32) {
 		if self.objects.len() < 2 { return; }
 		for a in 0..self.objects.len() - 1 {
 			for b in a + 1..self.objects.len() {
 				if Object::is_colliding(&self.objects[a], &self.objects[b]) {
 					let (left, right) = self.objects.split_at_mut(a + 1);
-					Object::resolve_collision(&mut left[a], &mut right[b - a - 1]);
+					Object::resolve_collision(&mut left[a], &mut right[b - a - 1], delta);
 				}
 			}
 		}
