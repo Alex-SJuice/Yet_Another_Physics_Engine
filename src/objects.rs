@@ -4,26 +4,28 @@ use std::f32::consts::PI;
 use rand::prelude::*;
 use crate::maths::Pose;
 use crate::maths;
+use std::f32::consts::FRAC_PI_2;
 
 #[derive(Debug)]
 pub enum WorldBoundary {
-    Circle { center: Vector2<f32>, radius: f32 },
-    Box { bottom_left: Vector2<f32>, dimensions: Vector2<f32> },
+    Circle { center: Vector2<f32>, radius: f32 }, // Need major rework
+    Box { bottom_left: Vector2<f32>, dimensions: Vector2<f32>, boxes: Vec<Object> },
     None,
 }
 
 impl WorldBoundary {
-    pub fn apply_boundary(&self, object: &mut Object) {
+    pub fn apply_boundary(&mut self, object: &mut Object) {
         match self {
             WorldBoundary::None => {},
             WorldBoundary::Circle { center, radius: world_radius } => {
                 match object.shape() {
                     Shape::Circle{ radius: object_radius } => {
-                        let axis = object.position().linear - center;
+                        let axis = object.position().linear - *center;
                         if axis.magnitude() + object_radius > *world_radius {
-                            object.set_position(axis.normalize().scale(*world_radius - object_radius) + center);
+                            object.set_position(axis.normalize().scale(*world_radius - object_radius) + *center);
+                            let axis = object.position().linear - *center;
                             let mut velocity = object.velocity();
-                            velocity.linear -= axis.normalize().scale(velocity.linear.magnitude() * (object.restitution()));
+                            velocity.linear -= axis.normalize().scale(axis.normalize().dot(&velocity.linear) * (1.0 + object.restitution()));
                             object.set_velocity(velocity);
                         }
                     },
@@ -31,10 +33,12 @@ impl WorldBoundary {
                         let mut position = object.position().linear;
                         let mut velocity = object.velocity(); 
                         for vertex in vertices {
-                           let axis = vertex + object.position().linear - center;
+                           let axis = vertex + object.position().linear - *center;
                             if axis.magnitude() > *world_radius {
-                                position -= vertex + object.position().linear - axis.normalize().scale(*world_radius) - center;
-                                velocity.linear -= axis.normalize().scale(velocity.linear.magnitude() * (object.restitution()));
+                                position -= vertex + object.position().linear - axis.normalize().scale(*world_radius) - *center;
+                                let delta_v = axis.normalize().scale(axis.normalize().dot(&(velocity.linear + Rotation2::new(FRAC_PI_2) * axis.normalize().scale(velocity.angular))));
+                                velocity.linear -= vertex.normalize().scale(vertex.normalize().dot(&delta_v) * (1.0 + object.restitution()));
+                                velocity.angular -= (Rotation2::new(FRAC_PI_2) * vertex.normalize()).dot(&delta_v) * (1.0 + object.restitution());
                             } 
                         }
                         object.set_position(position);
@@ -42,80 +46,11 @@ impl WorldBoundary {
                     },
                 }
             },
-            WorldBoundary::Box { bottom_left, dimensions } => {
-                match object.shape() {
-                    Shape::Circle{ radius } => {
-                        let mut position = object.position().linear;
-                        let mut reflect = 0;
-                        if position.x - radius < bottom_left.x { 
-                            position.x = bottom_left.x + radius; 
-                            reflect = 1;
-                        }
-                        if position.x + radius > bottom_left.x + dimensions.x { 
-                            position.x = bottom_left.x + dimensions.x - radius; 
-                            reflect = 1;
-                        }
-                        if position.y - radius < bottom_left.y { 
-                            position.y = bottom_left.y + radius; 
-                            reflect = 2;
-                        }
-                        if position.y + radius > bottom_left.y + dimensions.y { 
-                            position.y = bottom_left.y + dimensions.y - radius; 
-                            reflect = 2;
-                        }
-                        object.set_position(position);
-
-                        let mut velocity = object.velocity();
-                        match reflect {
-                            1 => {
-                                velocity.linear.x *= -object.restitution();
-                                object.set_velocity(velocity);
-                            },
-                            2 => {
-                                velocity.linear.y *= - object.restitution();
-                                object.set_velocity(velocity);
-                            }
-                            other => {},
-                        }
-                    },
-                    Shape::ConvexPolygon{ vertices } => {
-                        let mut position = object.position().linear;
-                        let mut reflect = 0;
-                        for vertex in vertices {
-                            if vertex.x + position.x < bottom_left.x { 
-                                position.x -= vertex.x + position.x - bottom_left.x;
-                                reflect = 1;
-                            }
-                            if vertex.x + position.x > bottom_left.x + dimensions.x { 
-                                position.x -= vertex.x + position.x - bottom_left.x - dimensions.x; 
-                                reflect = 1;
-                            }
-                            if vertex.y + position.y < bottom_left.y { 
-                                position.y -= vertex.y + position.y - bottom_left.y;
-                                reflect = 2;
-                            }
-                            if vertex.y + position.y > bottom_left.y + dimensions.y {
-                                position.y -= vertex.y + position.y - bottom_left.y - dimensions.y; 
-                                reflect = 2;
-                            }
-
-                            
-                        }
-                        object.set_position(position);
-
-                        let mut velocity = object.velocity();
-                        match reflect {
-                            1 => {
-                                velocity.linear.x *= -object.restitution();
-                                object.set_velocity(velocity);
-                            },
-                            2 => {
-                                velocity.linear.y *= -object.restitution();
-                                object.set_velocity(velocity);
-                            }
-                            other => {},
-                        }
-                    },
+            WorldBoundary::Box { bottom_left, dimensions, boxes } => {
+                for edge in boxes {
+                    if Object::is_colliding(edge, object) {
+                        Object::resolve_collision(edge, object);
+                    }
                 }
             },
         }
@@ -127,7 +62,6 @@ impl WorldBoundary {
 pub struct Object {
     position: Pose,         // m, rad
     velocity: Pose,         // m/s, rad/s
-
     mass: f32,              // kg
     moment_of_inertia: f32, // kg m^2
     restitution: f32,
@@ -144,6 +78,10 @@ pub enum Shape {
 
 impl Object {
     pub fn update_dynamics(&mut self, delta: f32) {
+        if self.is_static { 
+            self.velocity = Pose::zeros();
+            return; 
+        }
         if self.position.linear.x.is_nan() || self.position.linear.y.is_nan() {
             self.position.linear = Vector2::<f32>::zeros();
         }
@@ -167,6 +105,7 @@ impl Object {
     }
 
     pub fn apply_force(&mut self, force: Pose, delta: f32) {
+        if self.is_static { return; }
         self.velocity.linear += force.linear.unscale(self.mass / delta);
         self.velocity.angular += force.angular / self.moment_of_inertia * delta;
     }
@@ -200,13 +139,7 @@ impl Object {
                 if by_min > ay_max || ay_min > by_max || bx_min > ax_max || ax_min > bx_max { return false; }
             },
             (Shape::Circle{ radius: a_radius }, Shape::Circle{ radius: b_radius }) => {
-                let a_position = a.position().linear;
-                let b_position = b.position().linear;
-                if  b_position.y - b_radius > a_position.y + a_radius ||
-                    a_position.y - a_radius > b_position.y + b_radius ||
-                    b_position.x - b_radius > a_position.x + a_radius ||
-                    a_position.x - a_radius > b_position.x + b_radius 
-                { return false; }
+                
             },
             (Shape::ConvexPolygon{ vertices }, Shape::Circle{ radius }) |
             (Shape::Circle{ radius }, Shape::ConvexPolygon{ vertices }) => {
@@ -304,7 +237,8 @@ impl Object {
         }
     }
 
-    pub fn resolve_collision(a: &mut Object, b: &mut Object, delta: f32) {
+    pub fn resolve_collision(a: &mut Object, b: &mut Object) {
+        if a.is_static() && b.is_static() { return; }
         // contact_offset_a = contact point's offset from a's position
         let (depth, collision_axis, contact_offset_a) = match (a.shape(), b.shape()) {
             (Shape::ConvexPolygon{ vertices: a_vertices }, Shape::ConvexPolygon{ vertices: b_vertices }) => {
@@ -331,7 +265,7 @@ impl Object {
                         if dot > a_max { a_max = dot; point2 = a_vertices[j]; }
                     }
 
-                    if a_max < b_min || b_max < a_min { continue; }
+                    if a_max < b_min || b_max < a_min { return; }
                     let d1 = a_max - b_min;
                     let d2 = b_max - a_min;
                     if d1 < d2 {
@@ -368,7 +302,7 @@ impl Object {
                     }
 
 
-                    if a_max < b_min || b_max < a_min { continue; }
+                    if a_max < b_min || b_max < a_min { return; }
                     let d1 = a_max - b_min;
                     let d2 = b_max - a_min;
                     if d1 < d2 {
@@ -395,7 +329,6 @@ impl Object {
             },
             (Shape::ConvexPolygon{ vertices }, Shape::Circle{ radius }) |
             (Shape::Circle{ radius }, Shape::ConvexPolygon{ vertices }) => {
-                // Find collision depth and normal
                 let mut depth = f32::MAX;
                 let mut collision_axis = Vector2::<f32>::zeros();
                 let mut contact_offset = Vector2::<f32>::zeros();
@@ -455,44 +388,77 @@ impl Object {
 
         // resolve collision
         let normal = collision_axis.normalize();
-        let mass_total = a.mass() + b.mass();
-        let old = a.position().linear;
-        a.set_position(old + 
-            if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
-            .scale(b.mass() / mass_total * depth));
-        let old = b.position().linear;
-        b.set_position(old - 
-            if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
-            .scale(a.mass() / mass_total * depth));
+        if a.is_static() {
+            let old = b.position().linear;
+            b.set_position(old - 
+                if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
+                .scale(depth));
+        } else if b.is_static() {
+            let old = a.position().linear;
+            a.set_position(old + 
+                if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
+                .scale(depth));
+        } else {
+            let mass_total = a.mass() + b.mass();
+            let old = a.position().linear;
+            a.set_position(old + 
+                if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
+                .scale(b.mass() / mass_total * depth));
+            let old = b.position().linear;
+            b.set_position(old - 
+                if collision_axis.magnitude() == 0.0 { Vector2::new(1.0, 0.0) } else { normal }
+                .scale(a.mass() / mass_total * depth));
+        }
 
         let contact_offset_b: Vector2<f32> = contact_offset_a + a.position().linear - b.position().linear;
         
         // apply impulses - No friction for now, only applying a normal impulse
         let mut delta_v = 
-            a.velocity().linear + Rotation2::new(std::f32::consts::FRAC_PI_2) * contact_offset_a.scale(a.velocity().angular)
-            - b.velocity().linear - Rotation2::new(std::f32::consts::FRAC_PI_2) * contact_offset_b.scale(b.velocity().angular);
+            a.velocity().linear + Rotation2::new(FRAC_PI_2) * contact_offset_a.scale(a.velocity().angular)
+            - b.velocity().linear - Rotation2::new(FRAC_PI_2) * contact_offset_b.scale(b.velocity().angular);
         if normal.dot(&delta_v) > 0.0 { return; } // Moving away, no force applied
-        let kn = 1.0 / a.mass() + 1.0 / b.mass() + (contact_offset_a.perp(&normal)).powf(2.0) / a.moment_of_inertia() + (contact_offset_b.perp(&normal)).powf(2.0) / b.moment_of_inertia(); // Theres a term for the moment of inertia, but I really don't want to right now, so I won't.
-        let restitution = a.restitution().min(b.restitution());
-        let force_a = normal.scale(normal.dot(&delta_v) / kn * (1.0 + restitution));
-        let force_b = normal.scale(normal.dot(&delta_v) / -kn * (1.0 + restitution));
-        a.apply_force(Pose::new(
-            contact_offset_a.normalize().scale(-contact_offset_a.normalize().dot(&force_a)),
-            - (Rotation2::new(std::f32::consts::FRAC_PI_2) * contact_offset_a).normalize().dot(&force_a)),
-            1.0);
-        b.apply_force(Pose::new(
-            contact_offset_b.normalize().scale(-contact_offset_b.normalize().dot(&force_b)),
-            - (Rotation2::new(std::f32::consts::FRAC_PI_2) * contact_offset_b).normalize().dot(&force_b)),
-            1.0);
+        if a.is_static() {
+            let kn = 1.0 / b.mass() + (contact_offset_b.perp(&normal)).powf(2.0) / b.moment_of_inertia();
+            let restitution = b.restitution();
+            let impulse_b = normal.scale(normal.dot(&delta_v) / -kn * (1.0 + restitution));
+            b.apply_force(Pose::new(
+                contact_offset_b.normalize().scale(-contact_offset_b.normalize().dot(&impulse_b)),
+                - (Rotation2::new(FRAC_PI_2) * contact_offset_b).normalize().dot(&impulse_b)),
+                1.0);
+        } else if b.is_static() {
+            let kn = 1.0 / a.mass() + (contact_offset_a.perp(&normal)).powf(2.0) / a.moment_of_inertia();
+            let restitution = a.restitution();
+            let impulse_a = normal.scale(normal.dot(&delta_v) / kn * (1.0 + restitution));
+            a.apply_force(Pose::new(
+                contact_offset_a.normalize().scale(-contact_offset_a.normalize().dot(&impulse_a)),
+                - (Rotation2::new(FRAC_PI_2) * contact_offset_a).normalize().dot(&impulse_a)),
+                1.0);
+        } else {
+            let kn = 1.0 / a.mass() + 1.0 / b.mass() + (contact_offset_a.perp(&normal)).powf(2.0) / a.moment_of_inertia() + (contact_offset_b.perp(&normal)).powf(2.0) / b.moment_of_inertia();
+            let restitution = (a.restitution() + b.restitution()) / 2.0;
+            let impulse_a = normal.scale(normal.dot(&delta_v) / kn * (1.0 + restitution));
+            let impulse_b = normal.scale(normal.dot(&delta_v) / -kn * (1.0 + restitution));
+            a.apply_force(Pose::new(
+                contact_offset_a.normalize().scale(-contact_offset_a.normalize().dot(&impulse_a)),
+                - (Rotation2::new(FRAC_PI_2) * contact_offset_a).normalize().dot(&impulse_a)),
+                1.0);
+            b.apply_force(Pose::new(
+                contact_offset_b.normalize().scale(-contact_offset_b.normalize().dot(&impulse_b)),
+                - (Rotation2::new(FRAC_PI_2) * contact_offset_b).normalize().dot(&impulse_b)),
+                1.0);
+        }
     }
 
     pub fn set_position(&mut self, position: Vector2<f32>) {
+        if self.is_static { return; }
         self.position.linear = position;
     }
     pub fn set_angle(&mut self, angle: f32) {
+        if self.is_static { return; }
         self.position.angular = angle;
     }
     pub fn set_velocity(&mut self, velocity: Pose) {
+        if self.is_static { return; }
         self.velocity = velocity;
     }
 
@@ -503,6 +469,7 @@ impl Object {
     pub fn restitution(&self) -> f32 { self.restitution }
     pub fn shape<'a>(&'a self) -> &'a Shape { &self.shape } 
     pub fn color(&self) -> Color { self.color }
+    pub fn is_static(&self) -> bool { self.is_static }
 }
 
 pub struct ObjectFactory {
@@ -562,8 +529,8 @@ impl ObjectFactory {
         self.restitution = restitution;
         return self;
     }
-    pub fn is_static(mut self, is_static: bool) -> Self {
-        self.is_static = is_static;
+    pub fn is_static(mut self) -> Self {
+        self.is_static = true;
         return self;
     }
     pub fn shape(mut self, shape: Shape) -> Self {

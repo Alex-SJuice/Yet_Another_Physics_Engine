@@ -3,15 +3,34 @@ use crate::simulation::Simulation;
 use raylib::prelude::*;
 use raylib::core::math::Vector2 as Vector2rl;
 use raylib::consts::{MouseButton, KeyboardKey};
-use na::Vector2;
+use na::{Vector2, Rotation2};
+use std::f32::consts::FRAC_PI_2;
 
 
 pub trait ObjectDraw {
+	fn draw_vector(&mut self, window: &Window, position: Vector2<f32>, vector: Vector2<f32>, width: f32, scale: f32);
 	fn draw_object(&mut self, window: &Window, object: &Object);
 	fn draw_simulation(&mut self, simulation: &Simulation);
 }
 
 impl<T: RaylibDraw> ObjectDraw for T {
+	fn draw_vector(&mut self, window: &Window, position: Vector2<f32>, vector: Vector2<f32>, width: f32, scale: f32) {
+		self.draw_triangle(
+			na_to_rl(window.simulation_to_screen(position + (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			na_to_rl(window.simulation_to_screen(position - (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			na_to_rl(window.simulation_to_screen(position + vector.normalize().scale(vector.magnitude() * scale - 2.0) + (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			Color::RED);
+		self.draw_triangle(
+			na_to_rl(window.simulation_to_screen(position + vector.normalize().scale(vector.magnitude() * scale - 2.0) - (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			na_to_rl(window.simulation_to_screen(position + vector.normalize().scale(vector.magnitude() * scale - 2.0) + (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			na_to_rl(window.simulation_to_screen(position - (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0))),
+			Color::RED);
+		self.draw_triangle(
+			na_to_rl(window.simulation_to_screen(position + vector.normalize().scale(vector.magnitude()* scale - 2.0) + (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0 + 1.5))),
+			na_to_rl(window.simulation_to_screen(position + vector.normalize().scale(vector.magnitude()* scale - 2.0) - (Rotation2::new(FRAC_PI_2) * vector.normalize()).scale(width / 2.0 + 1.5))),
+			na_to_rl(window.simulation_to_screen(position + vector.scale(scale))),
+			Color::RED);
+	}
 	fn draw_object(&mut self, window: &Window, object: &Object) {
 		match object.shape() {
 			Shape::Circle{ radius } => {
@@ -23,10 +42,12 @@ impl<T: RaylibDraw> ObjectDraw for T {
 					shape.x, 
 					shape.y, 
 					object.color());
+				//self.draw_vector(window, object.position().linear, object.velocity().linear, 1.5, 0.5);
 			},
 			Shape::ConvexPolygon{ vertices } => {
 				let points: Vec<Vector2rl> = vertices.iter().map(|p| na_to_rl(window.simulation_to_screen(*p + object.position().linear))).collect();
 				self.draw_triangle_fan(points.as_slice(), object.color());
+				//self.draw_vector(window, object.position().linear, object.velocity().linear, 1.5, 0.5);
 			}
 		}
 	}
@@ -43,7 +64,7 @@ impl<T: RaylibDraw> ObjectDraw for T {
 					radius.y,
 					Color::BLACK);
 			},
-			WorldBoundary::Box { bottom_left, dimensions } => {
+			WorldBoundary::Box { bottom_left, dimensions, .. } => {
 				let position = simulation.window().simulation_to_screen(*bottom_left);
 				let dimensions = simulation.window().scale().component_mul(dimensions);
 				self.draw_rectangle(

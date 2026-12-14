@@ -2,7 +2,7 @@ pub mod rendering;
 
 use std::time::{Instant, Duration};
 use rendering::{Window, Handles};
-use crate::objects::{Object, WorldBoundary};
+use crate::objects::{Object, WorldBoundary, ObjectFactory, Shape};
 use crate::maths::Pose;
 use na::Vector2;
 use raylib::consts::KeyboardKey;
@@ -45,9 +45,9 @@ impl Simulation {
 		self.time_manager.update();
 		let delta = self.time_manager.delta().as_secs_f32() / substeps as f32;
 		for _ in 0..substeps {
-			//self.apply_gravity(Vector2::<f32>::new(0.0, -9.8), delta);
+			self.apply_gravity(Vector2::<f32>::new(0.0, -9.8), delta);
 			self.apply_move(handle);
-			self.solve_collisions(delta);
+			self.solve_collisions();
 			self.apply_constraint();
 			self.update_dynamics(delta);
 		}
@@ -81,13 +81,13 @@ impl Simulation {
 		
 	}
 
-	pub fn solve_collisions(&mut self, delta: f32) {
+	pub fn solve_collisions(&mut self) {
 		if self.objects.len() < 2 { return; }
 		for a in 0..self.objects.len() - 1 {
 			for b in a + 1..self.objects.len() {
 				if Object::is_colliding(&self.objects[a], &self.objects[b]) {
 					let (left, right) = self.objects.split_at_mut(a + 1);
-					Object::resolve_collision(&mut left[a], &mut right[b - a - 1], delta);
+					Object::resolve_collision(&mut left[a], &mut right[b - a - 1]);
 				}
 			}
 		}
@@ -174,7 +174,28 @@ impl<'a> SimulationBuilder<'a> {
 	}
 
 	pub fn box_boundary(mut self, bottom_left: Vector2<f32>, dimensions: Vector2<f32>) -> Self {
-		self.constraint = WorldBoundary::Box{ bottom_left, dimensions, };
+		let mut boxes = Vec::new();
+		boxes.push(ObjectFactory::new()
+			.position(Pose::new(Vector2::new(bottom_left.x - 1.0, bottom_left.y + dimensions.y / 2.0), 0.0))
+			.is_static()
+			.shape(Shape::ConvexPolygon{ vertices: vec![Vector2::new(-1.0, 0.0), Vector2::new(1.0, -dimensions.y / 2.0), Vector2::new(1.0, dimensions.y / 2.0)]})
+			.build());
+		boxes.push(ObjectFactory::new()
+			.position(Pose::new(Vector2::new(bottom_left.x + dimensions.x + 1.0, bottom_left.y + dimensions.y / 2.0), 0.0))
+			.is_static()
+			.shape(Shape::ConvexPolygon{ vertices: vec![Vector2::new(1.0, 0.0), Vector2::new(-1.0, dimensions.y / 2.0), Vector2::new(-1.0, -dimensions.y / 2.0)]})
+			.build());
+		boxes.push(ObjectFactory::new()
+			.position(Pose::new(Vector2::new(bottom_left.x + dimensions.x / 2.0, bottom_left.y - 1.0), 0.0))
+			.is_static()
+			.shape(Shape::ConvexPolygon{ vertices: vec![Vector2::new(0.0, -1.0), Vector2::new(dimensions.x / 2.0, 1.0), Vector2::new(-dimensions.x / 2.0, 1.0)]})
+			.build());
+		boxes.push(ObjectFactory::new()
+			.position(Pose::new(Vector2::new(bottom_left.x + dimensions.x / 2.0, bottom_left.y + dimensions.y + 1.0), 0.0))
+			.is_static()
+			.shape(Shape::ConvexPolygon{ vertices: vec![Vector2::new(0.0, 1.0), Vector2::new(-dimensions.x / 2.0, -1.0), Vector2::new(dimensions.x / 2.0, -1.0)]})
+			.build());
+		self.constraint = WorldBoundary::Box{ bottom_left, dimensions, boxes };
 		return self;
 	}
 
