@@ -36,10 +36,15 @@ ship #4
  - Improved world boundary
 
 ## How to Use
+### Controls
+Hold left click to add balls
+right click to add sharp, tag looking things
+wasd to move the square
+qe to spin the square
+
 ### Windows
 - Download the executable and run it
-- Hold left click to add balls
-- right click to add sharp, tag looking things
+
 ### Linux & Mac
 - Install Rust
 - Download the source code
