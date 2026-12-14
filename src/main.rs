@@ -30,11 +30,6 @@ fn main() {
         .mass(100.0)
         .shape(Shape::ConvexPolygon{ vertices: vec![Vector2::new(-3.0, -3.0), Vector2::new(3.0, -3.0), Vector2::new(3.0, 3.0), Vector2::new(-3.0, 3.0)]})
         .build());
-    sim.add_object(ObjectFactory::new()
-        .position(Pose::new(Vector2::new(0.0, 35.0), 0.0))
-        .is_static()
-        .shape(Shape::Circle{ radius: 15.0 })
-        .build());
 
     while !handles.window_should_close() {
         

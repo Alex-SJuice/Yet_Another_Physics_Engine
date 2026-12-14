@@ -329,31 +329,80 @@ impl Object {
             },
             (Shape::ConvexPolygon{ vertices }, Shape::Circle{ radius }) |
             (Shape::Circle{ radius }, Shape::ConvexPolygon{ vertices }) => {
+                // Find collision depth and normal
+                let circle_position = match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear };
+                let polygon_position = match b.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear };
                 let mut depth = f32::MAX;
                 let mut collision_axis = Vector2::<f32>::zeros();
-                let mut contact_offset = Vector2::<f32>::zeros();
+                let mut contact_offset;
                 for i in 0..vertices.len() {
                     let normal = maths::normal(vertices[i], *vertices.get(i + 1).unwrap_or(&vertices[0]));
                     let mut p_min = f32::MAX;
                     let mut p_max = f32::MIN;
                     for j in 0..vertices.len() {
                         let dot = normal.dot(&(vertices[j] + 
-                            match b.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                            polygon_position));
                         if dot < p_min { p_min = dot; }
                         if dot > p_max { p_max = dot; }
                     } 
                     let mut c_min = f32::MAX;
                     let mut c_max = f32::MIN;
                     let dot = normal.dot(&(normal.scale(*radius) + 
-                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                            circle_position));
                         if dot < c_min { c_min = dot; }
                         if dot > c_max { c_max = dot; }
                     let dot = normal.dot(&(-normal.scale(*radius) + 
-                            match a.shape() { Shape::ConvexPolygon{..} => b.position().linear, Shape::Circle{..} => a.position().linear }));
+                            circle_position));
                         if dot < c_min { c_min = dot; }
                         if dot > c_max { c_max = dot; }
 
-                    if c_max < p_min || p_max < c_min { continue; }
+                    if c_max < p_min || p_max < c_min { return; }
+                    let d1 = c_max - p_min;
+                    let d2 = p_max - c_min;
+                    if d1 < d2 {
+                        if d1 < depth {
+                            depth = d1;
+                            collision_axis = normal;
+                            if let Shape::Circle{..} = a.shape() {
+                                collision_axis = normal.scale(-1.0);
+                            }
+                        }
+                    } else {
+                        if d2 < depth {
+                            depth = d2;
+                            collision_axis = normal;
+                            if let Shape::Circle{..} = b.shape() {
+                                collision_axis = normal.scale(-1.0);
+                            }
+                        }
+                    }
+                }
+                let mut closest = 0;
+                for i in 1..vertices.len() {
+                    if (vertices[i] + polygon_position - circle_position).magnitude()
+                    < (vertices[closest] + polygon_position - circle_position).magnitude() { closest = i; }     
+                }
+                let normal = (circle_position - vertices[closest] - polygon_position).normalize();
+                let mut p_min = f32::MAX;
+                let mut p_max = f32::MIN;
+                for j in 0..vertices.len() {
+                    let dot = normal.dot(&(vertices[j] + 
+                        polygon_position ));
+                    if dot < p_min { p_min = dot; }
+                    if dot > p_max { p_max = dot; }
+                } 
+                let mut c_min = f32::MAX;
+                let mut c_max = f32::MIN;
+                let dot = normal.dot(&(normal.scale(*radius) + 
+                        circle_position));
+                    if dot < c_min { c_min = dot; }
+                    if dot > c_max { c_max = dot; }
+                let dot = normal.dot(&(-normal.scale(*radius) + 
+                        circle_position));
+                    if dot < c_min { c_min = dot; }
+                    if dot > c_max { c_max = dot; }
+
+                if (c_max < p_min || p_max < c_min) {
                     let d1 = c_max - p_min;
                     let d2 = p_max - c_min;
                     if d1 < d2 {
